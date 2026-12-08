@@ -494,7 +494,7 @@ test-bg-mute: build/test_bg_mute
 	./build/test_bg_mute
 
 .PHONY: all venv setup gen clean-gen run gen-objs runtime-objs test-tools test-buildsync test-framegen test-ui test-bg-mute sm35 run-sm35 package app app-macos apk install push-data
-# The game code build's compiler count (runtime/build_jobs.h), no game files
+# The game code build's compiler count and its crash rule (runtime/build_jobs.h), no game files
 build/test_build_jobs: tools/test_build_jobs.c runtime/build_jobs.h
 	@mkdir -p build
 	$(HOSTCC_TEST) -O1 -Wall -o $@ tools/test_build_jobs.c

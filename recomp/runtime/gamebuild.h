@@ -9,10 +9,13 @@
 extern "C" {
 #endif
 
+// The progress text begins with this once fewer compilers run because one died for want of memory (#117).
+#define GAMEBUILD_FEWER "Memory ran low"
+
 typedef struct {
     // now and then, from the calling thread: how far the whole build is (0..1) and what it's doing
     void (*progress)(double fraction, const char *step);
-    int jobs;  // compiler processes at once (>= 1; gamebuild_default_jobs)
+    int jobs;  // compiler processes at once (>= 1; gamebuild_default_jobs). Halved when one dies for want of memory.
 } GameBuildOpts;
 
 // Compiler processes at once for this machine: one per core, as the memory free now allows; RECOMP_BUILD_JOBS=<n> sets
