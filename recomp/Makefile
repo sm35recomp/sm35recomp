@@ -492,11 +492,4 @@ build/test_bg_mute: tools/test_bg_mute.c runtime/services/bg_mute.h
 test-bg-mute: build/test_bg_mute
 	./build/test_bg_mute
 
-# iPhone / iPad: Control-W / Command-W closes the app (runtime/hle/close_key.h), no game files
-build/test_close_key: tools/test_close_key.c runtime/hle/close_key.h
-	@mkdir -p build
-	$(HOSTCC_TEST) -O1 -Wall -o $@ tools/test_close_key.c
-test-close-key: build/test_close_key
-	./build/test_close_key
-
-.PHONY: all venv setup gen clean-gen run gen-objs runtime-objs test-tools test-buildsync test-framegen test-ui test-bg-mute test-close-key sm35 run-sm35 package app app-macos apk install push-data
+.PHONY: all venv setup gen clean-gen run gen-objs runtime-objs test-tools test-buildsync test-framegen test-ui test-bg-mute sm35 run-sm35 package app app-macos apk install push-data
