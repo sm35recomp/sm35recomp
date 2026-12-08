@@ -485,4 +485,11 @@ test-ui: build/test_system_font
 build/test_shaders: tools/test_shaders.m runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h
 	clang -O1 -fobjc-arc -framework Metal -framework Foundation -o $@ tools/test_shaders.m runtime/nvn/maxwell/translate.c
 
-.PHONY: all venv setup gen clean-gen run gen-objs runtime-objs test-tools test-buildsync test-framegen test-ui sm35 run-sm35 package app app-macos apk install push-data
+# Audio > Mute in background: the target gain and its fade (runtime/services/bg_mute.h), no game files
+build/test_bg_mute: tools/test_bg_mute.c runtime/services/bg_mute.h
+	@mkdir -p build
+	$(HOSTCC_TEST) -O1 -Wall -o $@ tools/test_bg_mute.c -lm
+test-bg-mute: build/test_bg_mute
+	./build/test_bg_mute
+
+.PHONY: all venv setup gen clean-gen run gen-objs runtime-objs test-tools test-buildsync test-framegen test-ui test-bg-mute sm35 run-sm35 package app app-macos apk install push-data
