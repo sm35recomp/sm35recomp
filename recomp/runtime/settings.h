@@ -14,6 +14,12 @@ enum { UPSCALE_BILINEAR = 0, UPSCALE_METALFX = 1 /* macOS */, UPSCALE_FSR1 = 2 /
 enum { AA_OFF = 0, AA_SMAA = 1 };
 // Vulkan's present mode (Video > Frame pacing, #85; not on Apple's platforms, which present through Metal)
 enum { PRESENT_LOW_LATENCY = 0 /* mailbox */, PRESENT_VSYNC = 1 /* FIFO */ };
+// V-Sync on Windows, where mailbox left a hitch every couple of seconds while scrolling (#85, #129); low latency elsewhere
+#ifdef _WIN32
+#define PRESENT_DEFAULT PRESENT_VSYNC
+#else
+#define PRESENT_DEFAULT PRESENT_LOW_LATENCY
+#endif
 enum { FRAMEGEN_OFF = 0, FRAMEGEN_120 = 1 };  // runtime/nvn/framegen.h
 enum { PROMPTS_AUTO = 0, PROMPTS_NINTENDO = 1, PROMPTS_XBOX = 2, PROMPTS_PLAYSTATION = 3 };
 enum { CHAOS_LETTERS_OFF = 0, CHAOS_LETTERS_EXPLORED = 1, CHAOS_LETTERS_MAP = 2 /* explored, all with the Map */ };
