@@ -195,7 +195,7 @@ static void require_vulkan(void) {
         "Open the help page?",
         GAME_TITLE, MB_ICONERROR | MB_YESNO);
     if (r == IDYES)
-        ShellExecuteA(NULL, "open", "https://github.com/smm2recomp/smm2recomp#troubleshooting", NULL, NULL, SW_SHOWNORMAL);
+        ShellExecuteA(NULL, "open", "https://github.com/sm35recomp/sm35recomp/blob/main/docs/windows.md#troubleshooting", NULL, NULL, SW_SHOWNORMAL);
     ExitProcess(1);
 }
 

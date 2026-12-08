@@ -8,11 +8,11 @@
 #   tools/linux_vk_docker.sh image                     the image ($IMAGE, ~1 GB): debian:trixie + mesa-vulkan-drivers,
 #                                                      Xvfb, SDL3, the Vulkan loader + validation layers, shaderc, -dev headers
 #   tools/linux_vk_docker.sh deps                      build/deps-linux-aarch64 from the image (tools/fetch_deps.sh)
-#   tools/linux_vk_docker.sh build [make args]         make TARGET=linux-aarch64 GAME=smm2 DEPS=... all (zig, on the Mac;
-#                                                      generated/smm2 as for macOS; outputs in $B, 1.7 GB; build/zig-cache
+#   tools/linux_vk_docker.sh build [make args]         make TARGET=linux-aarch64 GAME=$GAME DEPS=... all (zig, on the Mac;
+#                                                      generated/$GAME as for macOS; outputs in $B, 1.7 GB; build/zig-cache
 #                                                      can be deleted afterwards)
 #   tools/linux_vk_docker.sh rundir <data> <run>       a writable data folder <run> for test runs: links to <data>'s game
-#                                                      files (extracted/, fonts/, sysdata/), a copy of its save and smm2.ini
+#                                                      files (extracted/, fonts/, sysdata/), a copy of its save and <game>.ini
 #   tools/linux_vk_docker.sh run <run> <seconds> [VAR=value ...]
 #                                                      one run in the container, muted (LARECOMP_NO_AUDIO=1), stopped
 #                                                      after <seconds>; log in <run>/stdout.log, shots in <run>/build/
@@ -21,17 +21,18 @@
 #
 # Shots: LARECOMP_HOST_INPUT="<frame>:shot:<name>,..." (the window, <run>/build/<name>.png) or LARECOMP_WINDOW_SHOT.
 # The Xvfb screen is $SCREEN (1280x720x24); VK_LAYER=1 turns on the validation layer; B=<folder> runs another build
-# (its smm2recomp + smm2game.so); RO_MOUNTS="<dir> ..." mounts more folders read-only; SHOW_MOUNTS=1 lists the mounts.
+# (its <game>recomp + <game>game.so; GAME=, default sm35); RO_MOUNTS="<dir> ..." mounts more folders read-only; SHOW_MOUNTS=1 lists the mounts.
 # Space: compile-ahead fills <run>/cache/spirv with ~470 MB per GLSL variant; LARECOMP_AHEAD=0 keeps test runs small.
 # One game run at a time. Example (the 3D World title course, seed 4):
 #   tools/linux_vk_docker.sh image && tools/linux_vk_docker.sh deps && tools/linux_vk_docker.sh build -j10
-#   tools/linux_vk_docker.sh rundir private/smm2 ~/smm-work/linux-vk/run
-#   tools/linux_vk_docker.sh run ~/smm-work/linux-vk/run 240 SMM2_SEED=4 LARECOMP_HOST_INPUT=2386:shot:title
+#   tools/linux_vk_docker.sh rundir private/sm35 ~/smm-work/linux-vk/run
+#   tools/linux_vk_docker.sh run ~/smm-work/linux-vk/run 240 LARECOMP_SCREENSHOT_EVERY=600
 set -euo pipefail
 cd "$(dirname "$0")/.."
-IMAGE=${IMAGE:-smm2-linux-vk:local}
+GAME=${GAME:-sm35}
+IMAGE=${IMAGE:-$GAME-linux-vk:local}
 TARGET=linux-aarch64
-B=${B:-build/smm2-$TARGET}
+B=${B:-build/$GAME-$TARGET}
 DEPS=${DEPS:-build/deps-$TARGET}
 SCREEN=${SCREEN:-1280x720x24}
 abs() { (cd "$1" && pwd -P); }
@@ -59,20 +60,20 @@ build)
     # (zig's cache in build/, not ~/.cache: rm -rf build/zig-cache frees it)
     mkdir -p build/zig-cache
     export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-$(abs build/zig-cache)} ZIG_LOCAL_CACHE_DIR=${ZIG_LOCAL_CACHE_DIR:-$(abs build/zig-cache)}
-    make TARGET=$TARGET GAME=smm2 DEPS="$DEPS" B="$B" "$@" all  # (relative paths: make splits on spaces)
+    make TARGET=$TARGET GAME=$GAME DEPS="$DEPS" B="$B" "$@" all  # (relative paths: make splits on spaces)
     ;;
 rundir)
     DATA=$(abs "$1"); RUN=$2
     mkdir -p "$RUN/build" "$RUN/save"
     for f in extracted fonts sysdata; do [ -e "$DATA/$f" ] && ln -sfn "$DATA/$f" "$RUN/$f"; done
     cp -R "$DATA/save/." "$RUN/save/"
-    [ -f "$DATA/smm2.ini" ] && cp "$DATA/smm2.ini" "$RUN/"  # (not smm2mods.ini: the mods stay off unless copied in)
+    [ -f "$DATA/$GAME.ini" ] && cp "$DATA/$GAME.ini" "$RUN/"
     echo "$RUN: links to $DATA (extracted, fonts, sysdata), its own save and settings"
     ;;
 run|shell)
     RUN=$(abs "$1"); shift
     SECS=0; [ "$cmd" = run ] && { SECS=$1; shift; }
-    EXE=$(abs "$B")/smm2recomp
+    EXE=$(abs "$B")/${GAME}recomp
     [ -x "$EXE" ] || { echo "no $EXE: tools/linux_vk_docker.sh build first"; exit 1; }
     MOUNTS=(-v "$(abs "$B"):$(abs "$B"):ro" -v "$RUN:$RUN")
     ro() { case " ${MOUNTS[*]} " in *" $1:$1:ro "*) ;; *) MOUNTS+=(-v "$1:$1:ro") ;; esac; }
