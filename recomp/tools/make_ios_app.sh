@@ -24,6 +24,9 @@ BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 if [ "$PLAT" = iossim ]; then sdk=iphonesimulator; platform=iPhoneSimulator; else sdk=iphoneos; platform=iPhoneOS; fi
 rm -rf "$APP"
 mkdir -p "$APP"
+# (absolute: actool hands the job to a shared agent that resolves a relative path against its own directory - another
+# build's, when one ran actool first - and fails with "the output directory does not exist"; SMM2 Recomp a0b71b2)
+APP=$(cd "$APP" && pwd)
 cp "$EXE" "$APP/$NAME"
 cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
