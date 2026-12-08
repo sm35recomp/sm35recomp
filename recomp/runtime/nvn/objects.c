@@ -749,6 +749,8 @@ static _Atomic uint64_t g_game_present_ns;                        // the game's 
 NVN(nvnQueuePresentTexture) {
     NvnWindow *w = HOST(NvnWindow, A(1));
     int i = (int)A(2);
+    // (the pacing sleep and the drawable wait are the console's present wait: the thread's core is free meanwhile)
+    kernel_host_wait_begin();
     display_pace(w->interval);
     if (i >= 0 && i < w->num) {
         pthread_mutex_lock(&g_present_mx);
@@ -756,6 +758,7 @@ NVN(nvnQueuePresentTexture) {
         atomic_store(&g_game_present_ns, plat_now_ns());
         pthread_mutex_unlock(&g_present_mx);
     }
+    kernel_host_wait_end();
 }
 
 // A game thread waiting in a host dialog (runtime/ui/menu.mm menu_keyboard_run) presents the last frame again so the
