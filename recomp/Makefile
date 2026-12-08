@@ -510,3 +510,11 @@ test-texpool-slots: build/test_texpool_slots
 	./build/test_texpool_slots
 .PHONY: test-texpool-slots
 
+# A log line kept to a few: the first ones, then one every 10 s with the count (runtime/log_limit.h, #130), no game files
+build/test_log_limit: tools/test_log_limit.c runtime/log_limit.h
+	@mkdir -p build
+	$(HOSTCC_TEST) -O1 -Wall -o $@ tools/test_log_limit.c
+test-log-limit: build/test_log_limit
+	./build/test_log_limit
+.PHONY: test-log-limit
+
