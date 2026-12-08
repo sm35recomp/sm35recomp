@@ -192,7 +192,12 @@ static const char *fresult(const char *e, bool sat, char *buf) {
     else sprintf(buf, "as_type<uint>(%s)", e);
     return buf;
 }
-#define FRES(e, sat) fresult((e), (sat), alloca(700))
+#define FRES(e, sat) fresult((e), (sat), alloca(strlen(e) + 64))
+// FMUL / FFMA's multiply mode (FMUL bits 44-45, FMUL32I / FFMA / FFMA32I bits 53-54): 1 FTZ, 2 FMZ. Under FMZ a
+// product with a zero operand is zero, even with an infinite or NaN operand (IEEE gives NaN), which shaders rely on
+// to switch terms off. Without it those pixels go NaN, and each GPU shows that differently: speckle on Apple's iOS
+// GPUs, blooming white on lavapipe (3D World Mario).
+#define FMZ (getenv("LARECOMP_NO_FMZ") ? -1 : 2)  // (LARECOMP_NO_FMZ: as before, for comparisons)
 
 static const char *cmp_op(int op) {
     static const char *const ops[] = {"false", "<", "==", "<=", ">", "!=", ">=", "num", "nan",
@@ -1012,7 +1017,7 @@ static void emit_tmml(Ctx *c, uint64_t w) {
 
 // ------------------------------------------------------------------ instruction translation
 static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
-    char t[2048], u[2048];
+    char t[8192], u[2048];  // (t: an FMZ multiply repeats its operands)
     int d = (int)bits(w, 0, 8), a = (int)bits(w, 8, 8);
     int pr = (int)bits(w, 16, 3);
     bool prn = bits(w, 19, 1);
@@ -1201,21 +1206,37 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
     } else if (OPM(0x5c68000000000000ull, 0xfff8000000000000ull) || OPM(0x4c68000000000000ull, 0xfff8000000000000ull) ||
                OPM(0x3868000000000000ull, 0xfef8000000000000ull)) {  // FMUL
         static const char *const scale[] = {"", " * 0.5f", " * 0.25f", " * 0.125f", " * 8.0f", " * 4.0f", " * 2.0f", ""};
-        sprintf(t, "(%s * %s%s)", F(R(a)), NA(F(B(true)), bits(w, 48, 1), false), scale[bits(w, 41, 3)]);
+        const char *x = F(R(a)), *y = NA(F(B(true)), bits(w, 48, 1), false);
+        if (bits(w, 44, 2) == FMZ)
+            sprintf(t, "((%s == 0.0f || %s == 0.0f) ? 0.0f : (%s * %s%s))", x, y, x, y, scale[bits(w, 41, 3)]);
+        else
+            sprintf(t, "(%s * %s%s)", x, y, scale[bits(w, 41, 3)]);
         set_reg(c, d, FRES(t, bits(w, 50, 1)));
     } else if (OPM(0x1e00000000000000ull, 0xff00000000000000ull)) {  // FMUL32I
-        sprintf(t, "(%s * as_type<float>(0x%08xu))", F(R(a)), (uint32_t)bits(w, 20, 32));
+        const char *x = F(R(a));
+        uint32_t imm = (uint32_t)bits(w, 20, 32);
+        if (bits(w, 53, 2) == FMZ && !(imm & 0x7fffffffu)) sprintf(t, "0.0f");  // (0 times anything)
+        else if (bits(w, 53, 2) == FMZ) sprintf(t, "(%s == 0.0f ? 0.0f : (%s * as_type<float>(0x%08xu)))", x, x, imm);
+        else sprintf(t, "(%s * as_type<float>(0x%08xu))", x, imm);
         set_reg(c, d, FRES(t, bits(w, 55, 1)));
     } else if (OPM(0x5980000000000000ull, 0xff80000000000000ull) || OPM(0x4980000000000000ull, 0xff80000000000000ull) ||
                OPM(0x5180000000000000ull, 0xff80000000000000ull) || OPM(0x3280000000000000ull, 0xfe80000000000000ull)) {  // FFMA
         const char *bv;
         char cbuf_c[256], bbuf[256];
         const char *cv = operand_c_for_ffma(c, w, cbuf_c, &bv, bbuf);
-        sprintf(t, "fma(%s, %s, %s)", F(R(a)), NA(F(bv), bits(w, 48, 1), false), NA(F(cv), bits(w, 49, 1), false));
+        const char *x = F(R(a)), *y = NA(F(bv), bits(w, 48, 1), false), *z = NA(F(cv), bits(w, 49, 1), false);
+        if (bits(w, 53, 2) == FMZ)
+            sprintf(t, "((%s == 0.0f || %s == 0.0f) ? %s : fma(%s, %s, %s))", x, y, z, x, y, z);
+        else
+            sprintf(t, "fma(%s, %s, %s)", x, y, z);
         set_reg(c, d, FRES(t, bits(w, 50, 1)));
     } else if (OPM(0x0c00000000000000ull, 0xfc00000000000000ull)) {  // FFMA32I
         sprintf(u, "as_type<float>(0x%08xu)", (uint32_t)bits(w, 20, 32));
-        sprintf(t, "fma(%s, %s, %s)", NA(F(R(a)), bits(w, 56, 1), false), u, NA(F(R(d)), bits(w, 57, 1), false));
+        const char *x = NA(F(R(a)), bits(w, 56, 1), false), *z = NA(F(R(d)), bits(w, 57, 1), false);
+        if (bits(w, 53, 2) == FMZ)
+            sprintf(t, "((%s == 0.0f || %s == 0.0f) ? %s : fma(%s, %s, %s))", x, u, z, x, u, z);
+        else
+            sprintf(t, "fma(%s, %s, %s)", x, u, z);
         set_reg(c, d, FRES(t, bits(w, 55, 1)));
     } else if (OPM(0x5c60000000000000ull, 0xfff8000000000000ull) || OPM(0x4c60000000000000ull, 0xfff8000000000000ull) ||
                OPM(0x3860000000000000ull, 0xfef8000000000000ull)) {  // FMNMX
