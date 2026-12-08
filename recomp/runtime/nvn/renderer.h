@@ -21,4 +21,5 @@ bool renderer_format_is_depth(uint32_t f);
 bool renderer_format_has_stencil(uint32_t f);
 void renderer_mark_gpu_owned(NvnTexture *t);
 void input_handle_event(const SDL_Event *e);
+bool input_close_shortcut(const SDL_Event *e);  // iPhone / iPad: Control-W / Command-W closes the app
 bool input_user_blocked(const SDL_Event *e);
