@@ -578,6 +578,14 @@ static void tab_display(void) {
                "Adds a generated frame between each pair of real frames for 120 fps on 120 Hz displays (ProMotion, "
                "high-refresh monitors). The game itself still runs at 60. Adds a little input lag; fast motion may show "
                "small artifacts. Does nothing on a 60 Hz display.");
+#ifndef __APPLE__  // (Vulkan's present mode, runtime/nvn/vulkan/device.c: Metal has no such choice)
+    static const char *pacing[] = {"Low latency", "V-Sync"};
+    opt_choice("Frame pacing", &g_settings.present, pacing, 2, PRESENT_LOW_LATENCY,
+               "How finished frames reach the display. V-Sync: each frame waits for the display's next refresh, in "
+               "order - the smoothest motion; try it if scrolling stutters while the frame rate shows 60. Low latency: "
+               "the newest frame is shown at each refresh, also without tearing; on some systems V-Sync lets a busy "
+               "desktop slow the whole game down, so this is the default.");
+#endif
 
     // (LAS Recomp's "Game" section - Remove blur, Hide Hero Mode icon - is not shown: nothing in SM35 reads those settings)
     opt_end();
