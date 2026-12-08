@@ -502,3 +502,11 @@ test-build-jobs: build/test_build_jobs
 	./build/test_build_jobs
 .PHONY: test-build-jobs
 
+# The texture-pool slots a texture knows, emptied when it is finalized (runtime/nvn/texpool_slots.h, #121), no game files
+build/test_texpool_slots: tools/test_texpool_slots.c runtime/nvn/texpool_slots.h
+	@mkdir -p build
+	$(HOSTCC_TEST) -O1 -Wall -o $@ tools/test_texpool_slots.c
+test-texpool-slots: build/test_texpool_slots
+	./build/test_texpool_slots
+.PHONY: test-texpool-slots
+
