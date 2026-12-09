@@ -11,11 +11,11 @@ go into the shared parts as generic fixes, so they can flow back to SMM2 Recomp.
 ## Releases: a launcher plus recompiler per platform
 
 A release is the runtime with its setup screen, plus what recompiling the game needs (Python, the recompiler, zig,
-hactool), never the game. The player points the setup screen at their own dump, update, keys and firmware, and the
-game code is built on their machine. Prebuilt game code, translated shaders or any file of the game are never
-committed or published; `scripts/check_no_proprietary.py` guards the repository and `scripts/check_package.py`
-every package. iOS and Android, which can't compile on the device, are built from source on the player's own Mac
-for their own devices.
+hactool), never the game. The player points the setup screen at their own dump, update, and keys and firmware (or the
+fonts and system files already extracted, with no keys), and the game code is built on their machine. Prebuilt game
+code, translated shaders or any file of the game are never committed or published; `scripts/check_no_proprietary.py`
+guards the repository and `scripts/check_package.py` every package. iOS and Android, which can't compile on the
+device, are built from source on the player's own Mac for their own devices.
 
 ## Online through Nextendo Network only
 

@@ -40,7 +40,9 @@ It is a fork of [SMM2 Recomp](https://github.com/smm2recomp/smm2recomp), which s
 
 - This repository and its releases contain **no** game code, assets, keys or firmware, and nothing derived from them.
 - You need your own dump of the game, made from a console and cartridge or download you own: the base game, the
-  **v1.0.2 update**, and your console's `prod.keys` and firmware.
+  **v1.0.2 update**, and your console's fonts and system files. Those come from your console's `prod.keys` and
+  firmware, or from a folder where you have already extracted them: then no keys are needed at all (see
+  [Fonts and system files without keys](#fonts-and-system-files-without-keys)).
 - The release is a *launcher plus recompiler*: its setup screen checks your files against the known v1.0.2 version,
   and recompiles the game code on your machine. What it builds stays on your machine: don't share it.
 - Every commit and every release package is checked for game content (`scripts/check_no_proprietary.py`,
@@ -67,8 +69,12 @@ are trademarks of Nintendo.
 3. The setup screen asks for:
    - your Super Mario Bros. 35 with the 1.0.2 update: the NSP / XCI files, or folders with the extracted ExeFS and
      RomFS;
-   - your `prod.keys` and the firmware folder (read where they are, never copied; key values are never shown or
-     logged).
+   - your console's fonts and system files, either:
+     - your `prod.keys` and the firmware folder (read where they are, never copied; key values are never shown or
+       logged), or
+     - a folder where you have already extracted them (no keys needed; see below).
+
+   With the game as extracted folders and the fonts as a folder, setup never needs `prod.keys`.
 4. Press **Set up and play**. The first time it checks and extracts your files, copies the fonts and recompiles the
    game code (a few minutes to half an hour), then the game starts. Later starts go straight to the game.
 5. **Sign in to Nextendo Network.** The game needs its online service even for Course Practice. Make a free account at
@@ -82,6 +88,42 @@ for the overlay menu. Controllers work through SDL.
 
 macOS: the app isn't notarized. The first time, right-click it and choose Open; if macOS still blocks it, run
 `xattr -dr com.apple.quarantine "/path/to/Super Mario 35.app"`. Windows: see [docs/windows.md](docs/windows.md).
+
+### Fonts and system files without keys
+
+On the setup screen, under **2. Your console's fonts**, choose **A folder of extracted files** and pick a folder laid
+out like this (the same layout setup writes into its data folder):
+
+| In the folder | What it is | |
+|---|---|---|
+| `fonts/nintendo_udsg-r_std_003.bfttf` | Standard font (system title 0100000000000811) | required |
+| `fonts/nintendo_ext_003.bfttf` | button glyphs (0100000000000810) | required |
+| `sysdata/0100000000000823/` | word filter 2: the game opens it at startup | required |
+| `fonts/nintendo_ext2_003.bfttf` | more button glyphs (0100000000000810) | optional |
+| `fonts/nintendo_udsg-r_ko_003.bfttf` | Korean (0100000000000812) | optional |
+| `fonts/nintendo_udjxh-db_zh-tw_003.bfttf` | Traditional Chinese (0100000000000813) | optional |
+| `fonts/nintendo_udsg-r_org_zh-cn_003.bfttf`, `fonts/nintendo_udsg-r_ext_zh-cn_003.bfttf` | Simplified Chinese (0100000000000814) | optional |
+| `sysdata/0100000000000806/` | word filter | optional |
+| `sysdata/0100000000000802/` | Mii data | optional |
+| `sysdata/010000000000080e/` | time zones | optional |
+
+The fonts are the `.bfttf` files exactly as they are on the console (not converted to `.ttf`). Each `sysdata` folder
+holds that system title's RomFS, extracted (for example `sysdata/0100000000000823/ac_1_b1_nx`, ...). Setup also
+finds the `.bfttf` files and the title id folders directly in the chosen folder, and each title's RomFS in a folder
+named by its title id (with or without a `romfs` folder inside). It names any required file that's missing; the
+optional ones are copied when they're there. Without the Korean and Chinese fonts, text in those languages can show
+as `?`.
+
+Where to get them, from your own console:
+
+- **Another SM35 Recomp install that was set up with keys:** its data folder has exactly these `fonts/` and `sysdata/`
+  folders (macOS: `~/Library/Application Support/org.sm35recomp.sm35recomp`, Windows: next to `sm35recomp.exe`,
+  Linux: `~/.local/share/sm35recomp`; an iPhone / iPad: the app's Documents folder).
+- **Extract them yourself from your console's firmware**, with any tool that extracts a system title's RomFS: the
+  fonts are in the RomFS of the shared font titles 0100000000000810 to 0100000000000814, the `sysdata` folders are the
+  RomFS of 0100000000000823, 0100000000000806, 0100000000000802 and 010000000000080e. For example with hactool:
+  `hactool -t nca --romfsdir=sysdata/0100000000000823 <that title's .nca>` (`hactool -t nca <file>` shows each
+  NCA's title id).
 
 ### Reporting problems
 

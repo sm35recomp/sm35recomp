@@ -21,8 +21,12 @@ game files. Its setup screen takes your dump, checks it, and recompiles the game
   - the game's **NSP or XCI** and the **1.0.2 update's NSP** (NSZ / XCZ must be decompressed first), or
   - folders with the extracted files: the **1.0.2 ExeFS** (`main`, `sdk`, `subsdk0`, `subsdk1`, `rtld`, `main.npdm`)
     and the RomFS (the base game's and the update's, or an emulator's "Extract RomFS" of the updated game).
-- **Your console's `prod.keys` and firmware** (the folder of its system `.nca` files, for example Ryujinx's
-  `%APPDATA%\Ryujinx\bis\system\Contents\registered`). The game's fonts and system data come from the firmware.
+- **Your console's fonts and system files**, either:
+  - your console's **`prod.keys` and firmware** (the folder of its system `.nca` files, for example Ryujinx's
+    `%APPDATA%\Ryujinx\bis\system\Contents\registered`), which setup extracts them from, or
+  - a **folder where they are already extracted** (`fonts\` and `sysdata\`; the README's
+    [Fonts and system files without keys](../README.md#fonts-and-system-files-without-keys) lists the files). Then no
+    keys are needed, as long as the game is extracted folders too.
 - **A few GB of free disk** during the first launch (more when it extracts an NSP / XCI). The generated C and the
   objects are deleted afterwards; the game code DLL stays.
 
@@ -52,16 +56,18 @@ Start `sm35recomp.exe`. Until the game is set up it shows the setup screen inste
 
 1. **Your game.** Add your NSP / XCI files, or the folders with the extracted files ("Add NSP / XCI...", "Add
    folder...", or paste a path). Each shows what it is; a folder with the ExeFS shows its version.
-2. **Your keys and firmware.** If Ryujinx, yuzu or a fork has them, they're filled in already; otherwise choose
-   `prod.keys` and the firmware folder. They are read where they are and never copied. Key values are never shown or
-   written to the logs.
+2. **Your console's fonts.** Either **prod.keys and firmware**: if Ryujinx, yuzu or a fork has them, they're filled
+   in already; otherwise choose `prod.keys` and the firmware folder. They are read where they are and never copied.
+   Key values are never shown or written to the logs. Or **A folder of extracted files**: choose the folder with
+   `fonts\` and `sysdata\`.
 
 Then press **Set up and play**. It:
 
 1. checks the game files against the known 1.0.2 files (the build ids and SHA-256 of the ExeFS; an NSP / XCI is read
    with hactool and your keys, and extracted into `extracted\`), and lays them out in `extracted\` (links where
    Windows allows them, Developer Mode; else hard links on the same drive; copies as a last resort);
-2. copies the console's shared fonts and a few system data archives from the firmware into `fonts\` and `sysdata\`;
+2. copies the console's shared fonts and a few system data archives from the firmware (or from your folder of
+   extracted files) into `fonts\` and `sysdata\`;
 3. recompiles the game code: the generator turns `extracted\exefs` into C, zig compiles it with one job per CPU
    thread, and links `extracted\sm35game.dll` against the exe. This takes from a few minutes to half an hour;
 4. starts the game.
@@ -121,7 +127,10 @@ To also build the game code on the Mac from your own dump (for testing; never sh
 - **The setup screen says a file can't be used / the version is wrong:** it names the problem. The recomp needs
   exactly 1.0.2: add the update's NSP (or its extracted ExeFS) next to the base game.
 - **"hactool failed" / no system titles in the firmware:** `prod.keys` must be your console's, dumped after the
-  firmware the game and the firmware folder need (a current Lockpick_RCM).
+  firmware the game and the firmware folder need (a current Lockpick_RCM). Or use a folder of already-extracted
+  fonts and system files instead.
+- **"Missing from the chosen folder":** the folder of extracted files lacks a required file; the message names it
+  (the README's table says what goes where).
 - **"The game code didn't build"**: the screen names the failing step, and `sm35recomp.log` has the compiler's last
   line. Make sure a few GB are free. It starts over at the next launch.
 - **A black window or a Vulkan error at start**: update the graphics driver to one with Vulkan 1.3. On laptops with

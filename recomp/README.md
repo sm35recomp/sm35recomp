@@ -52,6 +52,11 @@ them, opened at boot), from your own firmware dump and keys, read in place by `h
 
     tools/venv/bin/python games/sm35/sysdata.py --firmware <registered NCA folder> --keys <prod.keys> --data private/sm35
 
+or, with no keys or firmware, from a folder where they are already extracted (`fonts/*.bfttf` and
+`sysdata/<title id>/`; README, "Fonts and system files without keys" lists the files):
+
+    tools/venv/bin/python games/sm35/sysdata.py --extracted <folder> --data private/sm35
+
 ## Building (Linux)
 
 Linux runs on Vulkan: x86-64 (with AVX2: Intel Haswell / AMD Zen or newer) or arm64, a Vulkan 1.3 driver, SDL3 3.2 or
@@ -88,14 +93,16 @@ player's files are set up (and after Quit > Quit to Start Screen, the Mods tab's
 screen takes:
 
 1. the game: NSP / XCI files (the base game and the 1.0.2 update) or folders with the extracted ExeFS / RomFS;
-2. `prod.keys` and the firmware's NCA folder (suggested from Ryujinx / yuzu / their forks when they have them);
+2. the fonts and system files: `prod.keys` and the firmware's NCA folder (suggested from Ryujinx / yuzu / their forks
+   when they have them), or a folder of already-extracted fonts and system files (no keys);
 
 and then runs, with progress and an error card per step:
 
 1. `games/sm35/setup.py --source ...`: finds the ExeFS / RomFS in what was chosen, extracts NSP / XCI with hactool and
    the player's keys, checks the ExeFS against `games/sm35/versions.py` (the v1.0.2 build ids and the SHA-256 of the
    ExeFS files: hashes of the player's own files, never the files), and lays out `extracted/`;
-2. `games/sm35/sysdata.py`: the shared fonts and system data from the firmware;
+2. `games/sm35/sysdata.py`: the shared fonts and system data from the firmware (`--firmware --keys`), or copied from
+   the extracted folder (`--extracted`: checked first, each missing required file named; no hactool);
 3. `runtime/gamebuild.c`: the generator (the package's own Python) and the compiler (the package's zig) build the game
    code library;
 4. boots the game in the same window.
