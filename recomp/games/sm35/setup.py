@@ -265,7 +265,8 @@ class Hactool:
                              'extract the files yourself and choose the folders.')
         if not keys or not os.path.isfile(keys):
             raise SetupError('NO_KEYS', 'prod.keys is needed to extract an NSP or XCI',
-                             'Choose your console\'s prod.keys (dumped with Lockpick_RCM).')
+                             'Choose your console\'s prod.keys (dumped with Lockpick_RCM), or extract the game '
+                             'yourself and choose the folders of its ExeFS and RomFS instead (no keys needed).')
         self.exe, self.keys = exe, keys
 
     def run(self, *args, what='hactool', env=None):

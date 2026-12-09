@@ -1,13 +1,22 @@
 """Copy the system data the game reads from the player's own firmware (optional): shared fonts and data archives.
 
-    fonts.py --firmware <registered NCA folder> --keys <prod.keys> --data <data root> [--hactool PATH]
+    sysdata.py --firmware <registered NCA folder> --keys <prod.keys> --data <data root> [--hactool PATH]
+    sysdata.py --extracted <folder> --data <data root>
 
 Writes <data root>/fonts/*.bfttf (the console's shared fonts, nn::pl: runtime/hle/pl.c substitutes a host font
 without them, which looks different) and <data root>/sysdata/<title id>/ (the RomFS of system data archives the game
 opens by data id, e.g. the Mii model data; runtime/services/fs.c serves them). The firmware is the NCA folder of a
 system dump, e.g. Ryujinx's bis/system/Contents/registered. Keys are only handed to hactool and read in place;
-hactool's output is never shown (it can echo key values), only whether each step worked. Lines for the launcher
-(runtime/ui/launcher.mm) start with '@', as setup.py's: "@progress <0..1>", "@error <code>\t<what>\t<what to do>".
+hactool's output is never shown (it can echo key values), only whether each step worked.
+
+--extracted takes the same files already extracted, so no keys, firmware or hactool are needed: a folder with fonts/
+(the .bfttf files) and sysdata/<title id>/ (each archive's RomFS), as this script writes them (e.g. the data folder of
+another install), or the .bfttf files and <title id> folders directly in it. The Standard and button-glyph fonts and
+the word filter archive (0100000000000823, opened at boot) are required; the other fonts and archives are copied when
+they are there. See README, "Fonts and system files without keys".
+
+Lines for the launcher (runtime/ui/launcher.mm) start with '@', as setup.py's: "@progress <0..1>",
+"@error <code>\t<what>\t<what to do>".
 """
 import argparse
 import os
@@ -118,17 +127,146 @@ def why_none():
     return f' (hactool: {" / ".join(tail)})' if tail else ''
 
 
+# ------------------------------------------------------------------ already-extracted files (no keys, no firmware)
+STD_FONT = 'nintendo_udsg-r_std_003.bfttf'
+FONT_FILES = {  # file -> (system title, what it is); (std and ext: required, the game stops without them)
+    STD_FONT: ('0100000000000811', 'Standard font'),
+    EXT_FONT: (EXT_TITLE, 'button glyphs'),
+    'nintendo_ext2_003.bfttf': (EXT_TITLE, 'more button glyphs'),
+    'nintendo_udsg-r_ko_003.bfttf': ('0100000000000812', 'Korean font'),
+    'nintendo_udjxh-db_zh-tw_003.bfttf': ('0100000000000813', 'Traditional Chinese font'),
+    'nintendo_udsg-r_org_zh-cn_003.bfttf': ('0100000000000814', 'Simplified Chinese font'),
+    'nintendo_udsg-r_ext_zh-cn_003.bfttf': ('0100000000000814', 'Simplified Chinese extension font'),
+}
+REQUIRED_FONTS = (STD_FONT, EXT_FONT)
+DATA_WHAT = {'0100000000000802': 'Mii data', '0100000000000806': 'word filter', '010000000000080e': 'time zones',
+             '0100000000000823': 'word filter 2, opened at startup'}
+REQUIRED_DATA = ('0100000000000823',)
+BFTTF_KEY = 0x49621806
+
+
+def is_bfttf(path):
+    """Whether a file is a console font (.bfttf) runtime/hle/pl.c can read: the same header test as its
+    bfttf_decode (the size and the sfnt version under the XOR key, in either byte order)."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, 'rb') as f:
+            head = f.read(12)
+    except OSError:
+        return False
+    if len(head) < 12:
+        return False
+    w1, w2 = int.from_bytes(head[4:8], 'little'), int.from_bytes(head[8:12], 'little')
+    for k in (BFTTF_KEY, int.from_bytes(BFTTF_KEY.to_bytes(4, 'little'), 'big')):
+        n, ver = w1 ^ k, w2 ^ k
+        if k != BFTTF_KEY:
+            n = int.from_bytes(n.to_bytes(4, 'little'), 'big')
+        if 0 < n <= size - 8 and ver in (0x00000100, 0x4F54544F):
+            return True
+    return False
+
+
+def child_dirs(d):
+    """{lower-case name: path} of the folders in d (title ids may be written in upper case)."""
+    try:
+        return {n.lower(): os.path.join(d, n) for n in os.listdir(d) if os.path.isdir(os.path.join(d, n))}
+    except OSError:
+        return {}
+
+
+def find_extracted(src):
+    """The fonts ({file name: path}) and data archives ({title id: folder}) in a folder of extracted system files:
+    fonts/ and sysdata/<title id>/ (setup's own layout), the files and <title id> folders at the top, or each title's
+    extracted RomFS in a folder named by its title id (a romfs/ folder inside it is looked into)."""
+    def romfs_of(d):
+        r = os.path.join(d, 'romfs')
+        return r if os.path.isdir(r) else d
+
+    top = child_dirs(src)
+    font_dirs = [top.get('fonts'), src] + [romfs_of(top[t]) for t in sorted(FONT_TITLES) if t in top]
+    fonts = {}
+    for d in font_dirs:
+        if not d:
+            continue
+        for n in sorted(os.listdir(d)):
+            if n.lower().endswith('.bfttf') and n not in fonts and os.path.isfile(os.path.join(d, n)):
+                fonts[n] = os.path.join(d, n)
+    data = {}
+    places = [child_dirs(top['sysdata'])] if 'sysdata' in top else []
+    for found in places + [top]:
+        for tid in sorted(DATA_TITLES):
+            if tid in found and tid not in data:
+                d = romfs_of(found[tid])
+                if any(not n.startswith('.') for n in os.listdir(d)):
+                    data[tid] = d
+    return fonts, data
+
+
+def same_path(a, b):
+    return os.path.exists(b) and os.path.realpath(a) == os.path.realpath(b)
+
+
+def from_extracted(src, data_root):
+    """--extracted: check the folder, then copy its fonts and data archives where the firmware step puts them."""
+    if not os.path.isdir(src):
+        fail('NO_SYSFILES', 'The folder of extracted fonts and system files was not found',
+             'Choose the folder that holds fonts/ and sysdata/ (README: "Fonts and system files without keys").')
+    print('@progress 0', flush=True)
+    fonts, data = find_extracted(src)
+    missing = [f'fonts/{f} ({FONT_FILES[f][1]}, system title {FONT_FILES[f][0]})' for f in REQUIRED_FONTS
+               if f not in fonts]
+    missing += [f'sysdata/{t}/ ({DATA_WHAT[t]})' for t in REQUIRED_DATA if t not in data]
+    if missing:
+        fail('SYSFILES_MISSING', f'Missing from the chosen folder ({src}): {"; ".join(missing)}',
+             'The game needs these. Add them to that folder (README: "Fonts and system files without keys" says '
+             'where they come from), or use prod.keys and the firmware instead.')
+    bad = sorted(f for f, p in fonts.items() if not is_bfttf(p))
+    if bad:
+        fail('SYSFILES_BAD', f'Not console font files (.bfttf), or damaged: {", ".join(bad)}',
+             'Copy them again from the extracted shared font titles (0100000000000810-814), unchanged.')
+    out_fonts = os.path.join(data_root, 'fonts')
+    os.makedirs(out_fonts, exist_ok=True)
+    for f, p in sorted(fonts.items()):
+        q = os.path.join(out_fonts, f)
+        if not same_path(p, q):  # (the chosen folder may be this data folder itself)
+            if os.path.islink(q):
+                os.remove(q)
+            shutil.copyfile(p, q)
+    print('@progress 0.5', flush=True)
+    for tid, d in sorted(data.items()):
+        out = os.path.join(data_root, 'sysdata', tid)
+        if same_path(d, out):
+            continue
+        if os.path.islink(out) or os.path.isfile(out):
+            os.remove(out)
+        elif os.path.isdir(out):
+            shutil.rmtree(out)
+        shutil.copytree(d, out, ignore=shutil.ignore_patterns('.*'))
+    optional = [f'fonts/{f} ({FONT_FILES[f][1]})' for f in FONT_FILES if f not in fonts]
+    optional += [f'sysdata/{t}/ ({DATA_WHAT[t]})' for t in sorted(DATA_TITLES) if t not in data]
+    print(f'sysdata: {len(fonts)} shared font files, {len(data)} data archives (from the extracted folder)'
+          + (f' (not in it, optional: {"; ".join(optional)})' if optional else ''))
+    print('@progress 1', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--firmware', required=True)
-    ap.add_argument('--keys', required=True)
+    ap.add_argument('--firmware', default='')
+    ap.add_argument('--keys', default='')
+    ap.add_argument('--extracted', default='', help='a folder of already-extracted fonts and system files (no keys)')
     ap.add_argument('--data', required=True)
     ap.add_argument('--hactool', default=shutil.which('hactool') or os.path.expanduser('~/smm-work/tools/bin/hactool'))
     a = ap.parse_args()
+    if a.extracted:
+        if a.firmware or a.keys:
+            ap.error('pass --extracted, or --firmware and --keys, not both')
+        from_extracted(a.extracted, a.data)
+        return
     if not a.hactool or not os.path.exists(a.hactool):
         fail('NO_HACTOOL', 'hactool was not found', 'It comes with this program: reinstall it, or pass --hactool.')
     if not os.path.isfile(a.keys):
-        fail('NO_KEYS', 'prod.keys was not found', 'Choose your console\'s prod.keys (dumped with Lockpick_RCM).')
+        fail('NO_KEYS', 'prod.keys was not found', 'Choose your console\'s prod.keys (dumped with Lockpick_RCM), or '
+             'a folder of already-extracted fonts and system files instead (no keys needed).')
     if not os.path.isdir(a.firmware):
         fail('NO_FIRMWARE', 'The firmware folder was not found',
              'Choose the folder of your console\'s system NCAs, e.g. Ryujinx\'s bis/system/Contents/registered.')
