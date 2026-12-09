@@ -7,9 +7,11 @@
 //      ExeFS and RomFS. games/<id>/setup.py checks the version (build ids and hashes of the player's own files against
 //      games/<id>/versions.py), extracts NSP / XCI with hactool and the player's prod.keys, and lays the files out in
 //      <data>/extracted.
-//   2. prod.keys and the firmware (the console's system NCAs): games/<id>/sysdata.py copies the shared fonts (the game
-//      stops at the title screen without them) and a few system data archives into <data>/fonts, <data>/sysdata.
-//      The keys are read where they are, by hactool only: never copied, logged or shown.
+//   2. The console's fonts and system files: games/<id>/sysdata.py copies the shared fonts (the game stops at the title
+//      screen without them) and a few system data archives into <data>/fonts, <data>/sysdata, either from prod.keys
+//      and the firmware (the console's system NCAs, read by hactool), or from a folder where the player has already
+//      extracted them (--extracted: no keys, no firmware). The keys are read where they are, by hactool only: never
+//      copied, logged or shown. With that folder and an extracted game, setup needs no keys at all.
 //   Then the game code is recompiled from the player's ExeFS (runtime/gamebuild.c: the bundled Python runs the
 //   generator, the bundled zig compiles it), and the game boots in the same window.
 //
@@ -20,7 +22,8 @@
 // The update check asks GitHub for the project's latest release (a background curl, which macOS, Windows 10+ and
 // Linux distributions ship) and only says that there is one, with a link to its page: nothing is downloaded.
 //
-// Tests: RECOMP_LAUNCHER_AUTO="game=<path>|game=<path>|keys=<file>|firmware=<dir>" fills the page in and
+// Tests: RECOMP_LAUNCHER_AUTO="game=<path>|game=<path>|keys=<file>|firmware=<dir>" (or "|sysfiles=<dir>": the
+// folder of extracted fonts and system files instead of keys and firmware) fills the page in and
 // presses Set up after a moment (as the player would); RECOMP_LAUNCHER_SHOTS=<dir> saves the window as PNG whenever
 // the screen changes (and every 30 s while a step runs); RECOMP_NO_UPDATE_CHECK=1; RECOMP_UPDATE_TAGS=<tag>: pretend
 // that release exists (no network).
@@ -189,6 +192,8 @@ extern "C" bool launcher_needed(const char *root, bool asked) {
 struct Config {
     std::vector<std::string> game;  // NSP / XCI files and folders with the extracted game
     std::string keys, firmware;
+    std::string sysfiles;      // a folder of already-extracted fonts and system files (in place of keys and firmware)
+    bool from_folder = false;  // the fonts come from sysfiles, not from the firmware
     bool update_check = true;
 };
 static Config g_cfg;
@@ -213,6 +218,8 @@ static void config_load(void) {
         if (k == "game" && !v.empty()) g_cfg.game.push_back(v);
         else if (k == "keys") g_cfg.keys = v;
         else if (k == "firmware") g_cfg.firmware = v;
+        else if (k == "sysfiles") g_cfg.sysfiles = v;
+        else if (k == "fonts_from") g_cfg.from_folder = v == "folder";
         else if (k == "update_check") g_cfg.update_check = atoi(v.c_str()) != 0;
     }
     fclose(f);
@@ -222,7 +229,8 @@ static void config_save(void) {
     if (!f) return;
     fprintf(f, "# " GAME_TITLE " setup screen: where your own files are (paths only)\n");
     for (auto &g : g_cfg.game) fprintf(f, "game=%s\n", g.c_str());
-    fprintf(f, "keys=%s\nfirmware=%s\nupdate_check=%d\n", g_cfg.keys.c_str(), g_cfg.firmware.c_str(),
+    fprintf(f, "keys=%s\nfirmware=%s\nsysfiles=%s\nfonts_from=%s\nupdate_check=%d\n", g_cfg.keys.c_str(),
+            g_cfg.firmware.c_str(), g_cfg.sysfiles.c_str(), g_cfg.from_folder ? "folder" : "firmware",
             g_cfg.update_check ? 1 : 0);
     fclose(f);
 }
@@ -306,7 +314,7 @@ static Check check_game_source(const std::string &p) {
 
 static Check check_keys(const std::string &p) {
     Check c;
-    if (p.empty()) { c.text = "needed for the fonts (and to extract an NSP / XCI)"; return c; }
+    if (p.empty()) { c.text = "needed for the fonts from the firmware (and to extract an NSP / XCI)"; return c; }
     FILE *f = fopen(p.c_str(), "r");
     if (!f) { c.text = "not found"; return c; }
     // only the names are looked at (each line "name = value"); nothing is kept
@@ -339,6 +347,30 @@ static Check check_firmware(const std::string &p) {
     char b[200];
     snprintf(b, sizeof b, n ? "%d system files" : "no NCA files in this folder (choose the folder with the firmware's .nca files)", n);
     c.text = b;
+    return c;
+}
+
+// A folder of already-extracted fonts and system files (games/<id>/sysdata.py --extracted looks in the same places:
+// fonts/ and sysdata/<title id>/, the files at the top, or each title's RomFS in a <title id>[/romfs] folder)
+static Check check_sysfiles(const std::string &p) {
+    Check c;
+    if (p.empty()) { c.text = "needed: a folder with fonts/ and sysdata/ (see the README)"; return c; }
+    if (!dir_exists(p)) { c.text = "not found"; return c; }
+    struct Need { const char *file, *title; } fonts[] = {{"nintendo_udsg-r_std_003.bfttf", "0100000000000811"},
+                                                         {"nintendo_ext_003.bfttf", "0100000000000810"}};
+    std::string missing;
+    for (auto &n : fonts) {
+        std::string t = std::string(SEP) + n.title;
+        const std::string places[] = {p + SEP "fonts" SEP + n.file, p + SEP + n.file, p + t + SEP + n.file,
+                                      p + t + SEP "romfs" SEP + n.file};
+        bool found = false;
+        for (auto &q : places) found = found || file_exists(q);
+        if (!found) missing += std::string(missing.empty() ? "" : ", ") + "fonts" SEP + n.file;
+    }
+    if (!dir_exists(p + SEP "sysdata" SEP "0100000000000823") && !dir_exists(p + SEP "0100000000000823"))
+        missing += std::string(missing.empty() ? "" : ", ") + "sysdata" SEP "0100000000000823";
+    c.ok = missing.empty();
+    c.text = c.ok ? "fonts and system files found (copied when set up)" : "missing: " + missing;
     return c;
 }
 
@@ -540,13 +572,21 @@ static void *job_thread(void *) {
     // 2. fonts and system data
     if (need_fonts) {
         set_step(1, RUNNING);
-        LOG("[launcher] copying the fonts and system data from the firmware\n");
-        std::vector<std::string> a = {t.python, t.sysdata, "--firmware", g_cfg.firmware, "--keys", g_cfg.keys,
-                                      "--data", rt_data_root()};
-        if (!t.hactool.empty()) a.push_back("--hactool"), a.push_back(t.hactool);
+        std::vector<std::string> a = {t.python, t.sysdata};
+        if (g_cfg.from_folder) {  // (already extracted: no keys, no firmware, no hactool)
+            LOG("[launcher] copying the fonts and system data from the folder of extracted files\n");
+            a.insert(a.end(), {"--extracted", g_cfg.sysfiles});
+        } else {
+            LOG("[launcher] copying the fonts and system data from the firmware\n");
+            a.insert(a.end(), {"--firmware", g_cfg.firmware, "--keys", g_cfg.keys});
+            if (!t.hactool.empty()) a.push_back("--hactool"), a.push_back(t.hactool);
+        }
+        a.push_back("--data"), a.push_back(rt_data_root());
         if (!run_script(1, a, logs + SEP "sysdata.log", 0.2f, 0.25f)) return NULL;
         if (!fonts_ok()) {
-            fail(1, "The fonts weren't copied", "Check the firmware folder and prod.keys.", logs + SEP "sysdata.log");
+            fail(1, "The fonts weren't copied",
+                 g_cfg.from_folder ? "Check the folder of extracted fonts and system files." : "Check the firmware folder and prod.keys.",
+                 logs + SEP "sysdata.log");
             return NULL;
         }
         set_step(1, DONE, "shared fonts and system data copied");
@@ -682,14 +722,14 @@ extern "C" bool launcher_settings_rows(void) {
         snprintf(d, sizeof d, "Version %s is out (this is %s). Opens its download page in your browser.", tag, RECOMP_VERSION);
         if (opt_action("New version available", tag, d)) SDL_OpenURL(RELEASES_PAGE);
     }
-    if (opt_action("Game files", "Set up...", "Back to the setup screen: choose other game files, keys or firmware. "
+    if (opt_action("Game files", "Set up...", "Back to the setup screen: choose other game files, keys, firmware or fonts folder. "
                    "Progress since your last save is lost."))
         rt_request_reboot(2 /* RT_REBOOT_TITLE */), menu_toggle();
     return true;
 }
 
 // ------------------------------------------------------------------ file dialogs (SDL calls back on any thread)
-enum PickTarget { PICK_GAME, PICK_KEYS, PICK_FIRMWARE };
+enum PickTarget { PICK_GAME, PICK_KEYS, PICK_FIRMWARE, PICK_SYSFILES };
 static std::vector<std::pair<int, std::string>> g_picked;
 static void SDLCALL picked(void *target, const char *const *files, int) {
     if (!files) return;
@@ -849,6 +889,7 @@ extern "C" void launcher_run(const char *root) {
             if (k == "game") g_cfg.game.push_back(v);
             else if (k == "keys") g_cfg.keys = v;
             else if (k == "firmware") g_cfg.firmware = v;
+            else if (k == "sysfiles") g_cfg.sysfiles = v, g_cfg.from_folder = true;
             i = e + 1;
         }
     }
@@ -926,6 +967,7 @@ extern "C" void launcher_run(const char *root) {
             if (p.first == PICK_GAME) g_cfg.game.push_back(p.second);
             if (p.first == PICK_KEYS) g_cfg.keys = p.second;
             if (p.first == PICK_FIRMWARE) g_cfg.firmware = p.second;
+            if (p.first == PICK_SYSFILES) g_cfg.sysfiles = p.second;
             config_save();
         }
         menu_apply_window_requests(win);
@@ -1018,9 +1060,13 @@ extern "C" void launcher_run(const char *root) {
             std::vector<Check> gchecks;
             for (auto &g : g_cfg.game) gchecks.push_back(cached_check('g', g, check_game_source));
             Check keys = cached_check('k', g_cfg.keys, check_keys), fw = cached_check('f', g_cfg.firmware, check_firmware);
-            bool games_ok = !gchecks.empty();
+            Check sys = cached_check('s', g_cfg.sysfiles, check_sysfiles);
+            bool games_ok = !gchecks.empty(), containers = false;  // (an NSP / XCI is extracted with prod.keys)
             for (auto &c : gchecks) games_ok &= c.ok;
-            bool fonts_needed = !fonts_ok(), can_start = games_ok && (!fonts_needed || (keys.ok && fw.ok));
+            for (auto &g : g_cfg.game) containers |= file_exists(g) && (ends_with(g, ".nsp") || ends_with(g, ".xci"));
+            bool fonts_needed = !fonts_ok(), fonts_from_ok = g_cfg.from_folder ? sys.ok : keys.ok && fw.ok;
+            bool keys_for_game = !g_cfg.from_folder || !containers || keys.ok;  // (as before with the firmware)
+            bool can_start = games_ok && (!fonts_needed || fonts_from_ok) && keys_for_game;
             bool files_ready = ready_at_start && g_cfg.game.empty() == false;
             if (job == 0) {
                 // ---- 1. the game
@@ -1072,17 +1118,37 @@ extern "C" void launcher_run(const char *root) {
                 ImGui::EndChild();
                 ImGui::Spacing();
 
-                // ---- 2. keys and firmware
-                card_begin("##c2", "2", "Your keys and firmware", s);
-                wrapped(DIM, "Your console's prod.keys and its firmware (the folder of its system .nca files): the game's "
-                             "fonts come from the firmware, and it stops at the title screen without them. They're read "
-                             "where they are and never copied; key values are never shown or written to the logs.%s",
-                        fonts_needed ? "" : " (The fonts are already copied: only needed again for an NSP / XCI.)");
-                if (path_row("prod.keys", g_cfg.keys, "prod.keys: its path", PICK_KEYS, false, s)) config_save();
-                status_line(keys, 130 * s);
-                if (path_row("Firmware", g_cfg.firmware, "firmware: e.g. Ryujinx's bis/system/Contents/registered", PICK_FIRMWARE, true, s))
-                    config_save();
-                status_line(fw, 130 * s);
+                // ---- 2. the fonts and system files: from keys and firmware, or a folder of extracted files
+                card_begin("##c2", "2", "Your console's fonts", s);
+                wrapped(DIM, "The game needs your console's fonts and a few system files, and stops at the title screen "
+                             "without them. Take them from your prod.keys and firmware, or from a folder where you have "
+                             "already extracted them (no keys needed).%s",
+                        fonts_needed ? "" : " (They're already copied.)");
+                if (ImGui::RadioButton("prod.keys and firmware", !g_cfg.from_folder)) g_cfg.from_folder = false, config_save();
+                ImGui::SameLine(0, 32 * s);
+                if (ImGui::RadioButton("A folder of extracted files", g_cfg.from_folder)) g_cfg.from_folder = true, config_save();
+                if (!g_cfg.from_folder) {
+                    wrapped(DIM, "Your console's prod.keys and its firmware (the folder of its system .nca files). They're "
+                                 "read where they are and never copied; key values are never shown or written to the logs.");
+                    if (path_row("prod.keys", g_cfg.keys, "prod.keys: its path", PICK_KEYS, false, s)) config_save();
+                    status_line(keys, 130 * s);
+                    if (path_row("Firmware", g_cfg.firmware, "firmware: e.g. Ryujinx's bis/system/Contents/registered", PICK_FIRMWARE, true, s))
+                        config_save();
+                    status_line(fw, 130 * s);
+                } else {
+                    wrapped(DIM, "A folder with fonts/ (the .bfttf files) and sysdata/ (a folder per system title), for "
+                                 "example the data folder of another install. The README says which files and how to get "
+                                 "them.");
+                    if (path_row("Folder", g_cfg.sysfiles, "the folder with fonts/ and sysdata/", PICK_SYSFILES, true, s))
+                        config_save();
+                    status_line(sys, 130 * s);
+                    if (containers) {  // (the game step still needs the keys for an NSP / XCI)
+                        wrapped(DIM, "Your game is an NSP / XCI, so extracting it still needs prod.keys. Choose the "
+                                     "extracted ExeFS and RomFS folders in 1 instead to set up without keys.");
+                        if (path_row("prod.keys", g_cfg.keys, "prod.keys: its path", PICK_KEYS, false, s)) config_save();
+                        status_line(keys, 130 * s);
+                    }
+                }
                 ImGui::EndChild();
             } else {
                 // ---- the steps
@@ -1134,6 +1200,8 @@ extern "C" void launcher_run(const char *root) {
                 if (autof && frame == 45 && (can_start || files_ready)) go = true;  // (test: as if pressed)
                 if (go) {
                     config_save();
+                    g_steps[1].name = g_cfg.from_folder ? "Copy the fonts and system data from your folder"
+                                                        : "Copy the fonts and system data from your firmware";
                     g_cancel = false;
                     g_job = 1;
                     pthread_t th;
@@ -1145,7 +1213,9 @@ extern "C" void launcher_run(const char *root) {
                 if (!can_start && !files_ready)
                     ImGui::TextColored(WARN, "%s", g_cfg.game.empty() ? "Choose your game files (1)."
                                                    : !games_ok ? "One of the game files can't be used (1)."
-                                                               : "Choose prod.keys and the firmware (2): the fonts come from there.");
+                                                   : !keys_for_game ? "Choose prod.keys (2): it's needed to extract an NSP / XCI."
+                                                   : g_cfg.from_folder ? "Choose the folder of extracted fonts and system files (2)."
+                                                   : "Choose prod.keys and the firmware, or a folder of extracted files (2).");
                 else if (g_built_wait)
                     ImGui::TextColored(GOOD, "The game code is ready. Press Play (on a Steam Deck, Gaming Mode is best).");
                 else

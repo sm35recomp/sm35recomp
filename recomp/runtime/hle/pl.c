@@ -162,7 +162,7 @@ static void load_fonts(void) {
         if (!g_fatal_hint[0])
             snprintf(g_fatal_hint, sizeof g_fatal_hint, "The console's button-glyph font (fonts/%s.bfttf, system title "
                      "0100000000000810) is missing from the data folder: set the game up again with your firmware and "
-                     "that firmware's prod.keys (Settings > Game files).", dump_name[5]);
+                     "prod.keys, or a folder of extracted fonts (Settings > Game files).", dump_name[5]);
     }
 }
 

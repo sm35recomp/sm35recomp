@@ -716,8 +716,8 @@ SERVICE("fsp-srv", fsp_srv) {
         LOG("[fs] OpenDataStorageByDataId %llx (not available: run games/<game>/sysdata.py)\n", IN(uint64_t, 8));
         if (IN(uint64_t, 8) == 0x0100000000000802ull)  // (games draw Miis with it: SMM2 stops at once without it)
             snprintf(g_fatal_hint, sizeof g_fatal_hint, "The console's Mii data (system title 0100000000000802) is missing "
-                     "from the data folder's sysdata: set the game up again with your firmware and that firmware's "
-                     "prod.keys (Settings > Game files).");
+                     "from the data folder's sysdata: set the game up again with your firmware and prod.keys, or a "
+                     "folder of extracted system files (Settings > Game files).");
         resp->result = MAKE_RESULT(2, 1001);
         break;
     }
